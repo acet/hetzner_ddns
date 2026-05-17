@@ -1,7 +1,0 @@
-Hetzner Dynamic DNS Daemon
-
-Continuously update your servers' A and AAAA records with dynamic IP addresses.
-
-Manage Hetzner DNS records across several domains, with various records at
-different TTLs, on multiple network interfaces.
-This portable utility helps you get it done quickly and easily.

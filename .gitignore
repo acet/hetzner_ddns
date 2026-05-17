@@ -1,0 +1,21 @@
+# Editors / IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS detritus
+.DS_Store
+Thumbs.db
+
+*.key
+hetzner_ddns_key
+hetzner_ddns.local.json
+
+# Local builds / scratch
+*.tar.gz
+*.apk
+
+# Local working docs
+ROADMAP.md

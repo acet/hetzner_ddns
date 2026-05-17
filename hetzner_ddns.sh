@@ -35,7 +35,7 @@ create_log_file() {
 }
 
 test_dependencies() {
-    for d in awk curl cut getopts jq mkfifo mktemp netstat ifconfig sed sort uniq touch uname cat tr wc; do
+    for d in awk curl cut getopts ip jq mkfifo mktemp sed sort uniq touch uname cat tr wc; do
         if ! command -v "$d" 1> /dev/null 2> /dev/null; then
             echo "Error: Missing dependency '$d'"
             return 1
@@ -194,9 +194,12 @@ load_and_test_api_key() {
         log 'Error: Invalid API key format'
         return 1
     fi
+    api_header_file=$(mktemp -t hetzner_ddns_header.XXXXXX)
+    chmod 600 "$api_header_file"
+    printf 'header = "Authorization: Bearer %s"\n' "$api_key" > "$api_header_file"
     if [ "$(curl \
             --connect-timeout "$conf_request_timeout" --max-time "$conf_request_timeout" \
-            -H "Authorization: Bearer $api_key" \
+            --config "$api_header_file" \
             -I -w "%{http_code}" \
             -s -o /dev/null \
             "$conf_api_url/zones")" != 200 ]; then
@@ -211,16 +214,21 @@ load_and_test_api_key() {
 }
 
 load_settings() {
-    if [ "$(jq -r '.settings' "$cfg_file")" != 'null' ]; then
-        eval "$(jq -r '.settings | to_entries[] | "conf_\(.key)='\''\(.value|tostring)'\''"' "$cfg_file")"
-        log 'Loaded user settings from configuration file'
+    if [ "$(jq -r '.settings' "$cfg_file")" = 'null' ]; then
+        return
     fi
+    val=$(jq -r '.settings.log_file          // empty' "$cfg_file") && [ -n "$val" ] && conf_log_file=$val
+    val=$(jq -r '.settings.ip_check_cooldown // empty' "$cfg_file") && [ -n "$val" ] && conf_ip_check_cooldown=$val
+    val=$(jq -r '.settings.request_timeout   // empty' "$cfg_file") && [ -n "$val" ] && conf_request_timeout=$val
+    val=$(jq -r '.settings.api_url           // empty' "$cfg_file") && [ -n "$val" ] && conf_api_url=$val
+    val=$(jq -r '.settings.ip_url            // empty' "$cfg_file") && [ -n "$val" ] && conf_ip_url=$val
+    log 'Loaded user settings from configuration file'
 }
 
 load_records() {
     records="$(jq \
         --arg default_interface "$(
-            netstat -rn | awk '$1 == "default" || $1 == "0.0.0.0" {print $NF; exit}'
+            ip -o route show default | awk '{for(i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}'
         )" \
         --arg default_ttl 60 \
         --arg default_type 'A/AAAA' \
@@ -283,7 +291,7 @@ EOF
 
 test_interfaces() {
     for i in $(printf '%s' "$records" | cut -f5 | sort | uniq); do
-        if ! ifconfig "$i" >/dev/null 2>/dev/null; then
+        if ! ip link show "$i" >/dev/null 2>/dev/null; then
             log "Error: Missing network interface '$i'"
             return 1
         fi
@@ -295,7 +303,7 @@ test_domains() {
     for d in $(printf '%s' "$records" | cut -f1 | sort | uniq -d); do
         if [ "$(curl \
                 --connect-timeout "$conf_request_timeout" --max-time "$conf_request_timeout" \
-                -H "Authorization: Bearer $api_key" \
+                --config "$api_header_file" \
                 -I -w "%{http_code}" \
                 -s -o /dev/null \
                 "$conf_api_url/zones/$d/rrsets")" != 200 ]; then
@@ -334,7 +342,7 @@ EOF
         # Check number of entries for record
         record_entries="$(
             curl --connect-timeout "$conf_request_timeout" --max-time "$conf_request_timeout" \
-                -H "Authorization: Bearer $api_key" -s \
+                --config "$api_header_file" -s \
                 "$conf_api_url/zones/$record_domain/rrsets/$record_name/$record_type" | \
                 jq '.rrset.records | length'
         )"
@@ -414,7 +422,7 @@ cleanup_service_state() {
         wait "$p" 1>/dev/null 2>/dev/null
     done
     log 'Background tickers stopped'
-    # Remove state directory
+    rm -f "$api_header_file"
     rm -rf "$state_dir"
     log 'Service state directory removed'
     log 'Exiting cleanly'
@@ -500,7 +508,7 @@ update_record() {
     interface=$5
     log "Update time reached for $type record '$name' for domain '$domain'"
     current_rrset="$(
-        curl -s -H "Authorization: Bearer $api_key" \
+        curl -s --config "$api_header_file" \
         "$conf_api_url/zones/$domain/rrsets/$name/$type"
     )"
     current_value="$(
@@ -531,7 +539,7 @@ update_record() {
     if [ "$current_value" = "$expected_value" ]; then
         log "Keep existing value of $type record '$name' for domain '$domain'"
     else
-        if curl -s -X POST -H "Authorization: Bearer $api_key" \
+        if curl -s -X POST --config "$api_header_file" \
             -H "Content-Type: application/json" \
             -d "{
                 \"records\": [
@@ -550,7 +558,7 @@ update_record() {
     if [ "$current_ttl" = "$ttl" ]; then
         log "Keep existing TTL of $type record '$name' for domain '$domain'"
     else
-        if curl -s -X POST -H "Authorization: Bearer $api_key" \
+        if curl -s -X POST --config "$api_header_file" \
             -H "Content-Type: application/json" \
             -d "{
                 \"ttl\": $ttl

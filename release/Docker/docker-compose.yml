@@ -1,6 +1,0 @@
-services:
-  hetzner-ddns:
-    image: filiparag/hetzner_ddns
-    restart: unless-stopped
-    volumes:
-      - /etc/hetzner_ddns.json:/etc/hetzner_ddns.json:ro
