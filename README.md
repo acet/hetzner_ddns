@@ -7,7 +7,7 @@ Docker-only fork of [filiparag/hetzner_ddns](https://github.com/filiparag/hetzne
 ```yaml
 services:
   hetzner-ddns:
-    image: <your-dockerhub-user>/hetzner_ddns:1.0.1
+    image: acet/hetzner_ddns:latest
     restart: unless-stopped
     volumes:
       - ./hetzner_ddns.json:/etc/hetzner_ddns.json:ro
